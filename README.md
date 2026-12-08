@@ -38,6 +38,17 @@ panne de l'ordinateur du présentateur).
   Sprint et soumettre une réponse Combo. Son identité est liée à son socket.
 - **Spectateur** : les pages `jeu.html` et `tableau.html` sont en lecture seule.
 
+Une nouvelle équipe peut rejoindre la partie **en cours de route**. Elle démarre
+à 0 point et récupère immédiatement l'état de la manche active :
+
+- en QCM, elle voit la question en cours mais ne peut répondre qu'à la
+  suivante si la question est déjà lancée ;
+- en Sprint, elle peut buzzer sur le morceau en cours ;
+- en Combo, elle peut répondre au morceau en cours s'il reste du temps, sinon
+  elle attend le morceau suivant.
+
+Un nom déjà utilisé par une équipe connectée reste refusé.
+
 Les réponses du Sprint (titre/artiste) et les réponses Combo de toutes les
 équipes ne sont transmises qu'à l'animateur.
 

@@ -30,57 +30,68 @@ let socketAnimateur = null;
 
 app.use(express.static(path.join(__dirname, "public")));
 
+
 const questions = [
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Bananarama", "Katrina and the Waves", "The Bangles", "The Go-Go's"],
-    bonneReponse: 1
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Outlandish", "Rizzle Kicks", "The Black Eyed Peas", "Madcon"],
-    bonneReponse: 3
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Deep Blue Something", "Semisonic", "Gin Blossoms", "The Rembrandts"],
-    bonneReponse: 0
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Eurythmics", "The Cardigans", "Roxette", "Ace of Base"],
-    bonneReponse: 2
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Charles & Eddie", "Milli Vanilli", "Soul II Soul", "Lighthouse Family"],
-    bonneReponse: 0
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Morcheeba", "Everything but the Girl", "Groove Armada", "Moloko"],
-    bonneReponse: 3
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Sugar Ray", "Len", "Smash Mouth", "Wheatus"],
-    bonneReponse: 1
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Lilly Wood & The Prick", "Ofenbach", "Klingande", "Robin Schulz"],
-    bonneReponse: 0
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Nik Kershaw", "Howard Jones", "Matthew Wilder", "Paul Young"],
-    bonneReponse: 2
-  },
-  {
-    texte: "Quel artiste interprète ce morceau ?",
-    reponses: ["Foster the People", "Empire of the Sun", "Passion Pit", "Capital Cities"],
-    bonneReponse: 3
-  }
+    {
+        // Black Horse and the Cherry Tree
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["KT Tunstall", "Duffy", "Amy Macdonald", "Norah Jones"],
+        bonneReponse: 0
+    },
+    {
+        // I Love to Love
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Gloria Gaynor", "Donna Summer", "Tina Charles", "Amii Stewart"],
+        bonneReponse: 2
+    },
+    {
+        // C'est comme ça
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Niagara", "Les Rita Mitsouko", "Lio", "Les Négresses Vertes"],
+        bonneReponse: 1
+    },
+    {
+        // Lovefool
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["The Cranberries", "Sixpence None the Richer", "The Corrs", "The Cardigans"],
+        bonneReponse: 3
+    },
+    {
+        // I Follow Rivers
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Robyn", "Lykke Li", "Ellie Goulding", "Lana Del Rey"],
+        bonneReponse: 1
+    },
+    {
+        // Le coup de soleil
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Richard Cocciante", "Frédéric François", "Michel Fugain", "Alain Chamfort"],
+        bonneReponse: 0
+    },
+    {
+        // Don't Leave Me This Way
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Erasure", "Bronski Beat", "Pet Shop Boys", "The Communards"],
+        bonneReponse: 3
+    },
+    {
+        // Mauvais rêves
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Pomme", "Louane", "Hoshi", "Suzane"],
+        bonneReponse: 2
+    },
+    {
+        // Shiny Happy People
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["R.E.M.", "The Cure", "U2", "The B-52's"],
+        bonneReponse: 0
+    },
+    {
+        // Shut Up and Dance
+        texte: "Quel artiste interprète ce morceau ?",
+        reponses: ["Imagine Dragons", "Walk the Moon", "OneRepublic", "American Authors"],
+        bonneReponse: 1
+    }
 ];
 
 const morceauxSprint = [
@@ -330,6 +341,74 @@ function envoyerEtatAnimateur(socket) {
     }
 }
 
+function envoyerEtatEquipe(socket) {
+    socket.emit("manche-changee", mancheActuelle);
+
+    if (mancheActuelle === "qcm") {
+        if (!questionEnCours) {
+            return;
+        }
+
+        const question = questions[indiceQuestion];
+        socket.emit("nouvelle-question", {
+            manche: mancheActuelle,
+            numero: indiceQuestion + 1,
+            total: questions.length,
+            texte: question.texte,
+            reponses: question.reponses,
+            // Une équipe arrivée après le lancement de la question
+            // attend la suivante.
+            peutRepondre: !equipes[socket.nomEquipe].aRepondu
+        });
+        socket.emit("chrono", tempsRestant);
+        return;
+    }
+
+    if (mancheActuelle === "sprint") {
+        socket.emit("nouveau-morceau-sprint", {
+            numero: morceauSprint,
+            total: nombreMorceauxSprint
+        });
+
+        if (equipeBuzzee !== null) {
+            socket.emit("buzzer-gagnant", equipeBuzzee);
+        } else if (equipesElimineesSprint.length > 0) {
+            socket.emit("buzzer-rearme", equipesElimineesSprint);
+        }
+        return;
+    }
+
+    if (mancheActuelle === "combo") {
+        if (morceauCombo < 1) {
+            return;
+        }
+
+        socket.emit("combo-morceau-prepare", {
+            numero: morceauCombo,
+            total: nombreMorceauxCombo,
+            temps: tempsRestantCombo
+        });
+
+        if (reponsesOuvertesCombo) {
+            socket.emit("combo-demarre", {
+                numero: morceauCombo,
+                temps: tempsRestantCombo
+            });
+        } else if (morceauComboDemarre) {
+            // Le morceau est déjà en correction : l'équipe qui arrive
+            // n'y participe pas et ne doit pas bloquer le passage.
+            enregistrerCorrection(
+                socket.nomEquipe,
+                morceauCombo,
+                0
+            );
+            socket.emit("combo-temps-ecoule", {
+                numero: morceauCombo
+            });
+        }
+    }
+}
+
 io.on("connection", (socket) => {
     console.log("Un appareil vient de se connecter");
     socket.role = ROLE_SPECTATEUR;
@@ -424,19 +503,6 @@ io.on("connection", (socket) => {
             return;
         }
         nomEquipe = nomEquipe.trim();
-        if (partieEnCours) {
-            if (!equipes[nomEquipe]) {
-                socket.emit(
-                    "inscription-refusee",
-                    "La partie a déjà commencé."
-                );
-                return;
-            }
-            if (equipes[nomEquipe].connectee && equipes[nomEquipe].socketId !== socket.id){
-                socket.emit("inscription-refusee", "Ce nom d'équipe est déjà connecté.");
-                return;
-            }
-        }
         if (nomEquipe.length < 2) {
             socket.emit(
                 "inscription-refusee",
@@ -467,6 +533,8 @@ io.on("connection", (socket) => {
             return;
         }
 
+        const equipeExistait = !!equipes[nomEquipe];
+
         socket.nomEquipe = nomEquipe;
         socket.role = ROLE_EQUIPE;
 
@@ -478,6 +546,17 @@ io.on("connection", (socket) => {
                 socketId: socket.id,
                 connectee: true
             };
+
+            // Une équipe qui rejoint en cours de QCM ne peut pas
+            // répondre à une question déjà lancée.
+            if (
+                partieEnCours &&
+                mancheActuelle === "qcm" &&
+                questionEnCours &&
+                !questionPrete
+            ) {
+                equipes[nomEquipe].aRepondu = true;
+            }
 
         } 
         else {
@@ -502,21 +581,18 @@ io.on("connection", (socket) => {
             nom: nomEquipe,
             score: equipes[nomEquipe].score,
             partieEnCours: partieEnCours,
-            manche: mancheActuelle
+            manche: mancheActuelle,
+            reconnexion: equipeExistait,
+            peutRepondre: !(
+                partieEnCours &&
+                mancheActuelle === "qcm" &&
+                questionEnCours &&
+                !questionPrete
+            )
         });
 
-        if (partieEnCours && mancheActuelle === "qcm" && questionEnCours) {
-            const question = questions[indiceQuestion];
-
-            socket.emit("nouvelle-question", {
-                manche: mancheActuelle,
-                numero: indiceQuestion + 1,
-                total: questions.length,
-                texte: question.texte,
-                reponses: question.reponses
-            });
-
-            socket.emit("chrono", tempsRestant);
+        if (partieEnCours) {
+            envoyerEtatEquipe(socket);
         }
 
         io.emit(

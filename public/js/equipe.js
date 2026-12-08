@@ -98,11 +98,23 @@ socket.on("inscription-validee", (donnees) => {
     zoneInscription.style.display = "none";
     interfaceEquipe.style.display = "block";
     scoreEquipe.style.display = "block";
-    if (donnees.partieEnCours) {
-        statusEquipe.textContent = "Reconnexion réussie. Vous reprendrez à la prochaine question.";
-    } 
-    else {
+    if (!donnees.partieEnCours) {
         statusEquipe.textContent = "Équipe inscrite ! En attente de la partie...";
+    }
+    else if (donnees.peutRepondre === false) {
+        if (donnees.reconnexion) {
+            statusEquipe.textContent =
+                "Reconnexion réussie. Vous répondrez à la prochaine question.";
+        } else {
+            statusEquipe.textContent =
+                "Vous rejoignez la partie en cours. Vous répondrez à la prochaine question.";
+        }
+    }
+    else if (donnees.reconnexion) {
+        statusEquipe.textContent = "Reconnexion réussie.";
+    }
+    else {
+        statusEquipe.textContent = "Vous rejoignez la partie en cours !";
     }
         console.log("Équipe inscrite : " + donnees.nom);
     if (donnees.manche === "sprint") {
@@ -150,14 +162,19 @@ socket.on("nouvelle-question", (question) => {
         boutonBuzzer.disabled = true;
     }
 
+    const attendre = question.peutRepondre === false;
+
     console.log("Question " + question.numero + " / " + question.total);
-    statusEquipe.textContent = "À vous de jouer !";
+    statusEquipe.textContent = attendre
+        ? "Question en cours : vous répondrez à la suivante."
+        : "À vous de jouer !";
     questionEquipe.textContent = question.texte;
     propositionsEquipe.innerHTML = "";
 
     for (let i = 0; i < question.reponses.length; i++) {
         const bouton = document.createElement("button");
         bouton.textContent = question.reponses[i];
+        bouton.disabled = attendre;
 
         bouton.addEventListener("click", () => {
             socket.emit("reponse-equipe", i);
