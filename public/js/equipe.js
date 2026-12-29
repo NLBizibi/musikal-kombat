@@ -165,11 +165,14 @@ socket.on("nouvelle-question", (question) => {
     const attendre = question.peutRepondre === false;
 
     console.log("Question " + question.numero + " / " + question.total);
-    statusEquipe.textContent = attendre
-        ? "Question en cours : vous répondrez à la suivante."
-        : "À vous de jouer !";
+    statusEquipe.textContent = question.enAttente
+        ? "En attente du lancement de la question…"
+        : attendre
+            ? "Question en cours : vous répondrez à la suivante."
+            : "À vous de jouer !";
     questionEquipe.textContent = question.texte;
     propositionsEquipe.innerHTML = "";
+    if (question.enAttente) return;
 
     for (let i = 0; i < question.reponses.length; i++) {
         const bouton = document.createElement("button");
@@ -216,6 +219,10 @@ socket.on("chrono", (temps) => {
             temps + " s";
     }
 );
+
+socket.on("qcm-attente-question-suivante", () => {
+    for (const bouton of propositionsEquipe.children) bouton.disabled = true;
+});
 
 socket.on("temps-ecoule", () => {
         statusEquipe.textContent = "⏱️ Temps écoulé !";
