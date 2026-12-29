@@ -95,7 +95,7 @@ socket.on("manche-changee", (manche) => {
 
 socket.on("nouvelle-question", (question) => {
     questionEcran.textContent =
-        question.question;
+        question.enAttente ? "En attente du lancement…" : question.texte;
 
     progressionEcran.textContent =
         "Question " +
