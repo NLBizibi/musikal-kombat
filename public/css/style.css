@@ -53,6 +53,36 @@ button:disabled {
     gap: 30px;
 }
 
+#zoneScores #equipesDisplay {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 12px;
+    align-items: stretch;
+}
+
+#zoneScores #equipesDisplay > p {
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid #444;
+    border-radius: 8px;
+    background: #151515;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+}
+
+#zoneScores #equipesDisplay > p > span {
+    display: block;
+    margin-bottom: 8px;
+    line-height: 1.4;
+}
+
+#zoneScores #equipesDisplay > p > button {
+    margin: 4px;
+    padding: 8px 12px;
+    max-width: 100%;
+}
+
 #zoneFin {
     display: none;
 }
@@ -162,4 +192,103 @@ button:disabled {
 
 .tableau #classementEcran {
     font-size: 3rem;
+}
+
+/* Correction Combo : grille stable, y compris pour les grandes salles. */
+#zoneAnimateur:has(#zoneComboAnimateur:not([hidden])) {
+    max-width: 1280px;
+}
+
+#progressionCorrectionsCombo {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 12px 0;
+    padding: 10px;
+    background: #171717;
+    border: 1px solid #444;
+    border-radius: 8px;
+    font-weight: bold;
+}
+
+#listeReponsesCombo {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 10px;
+    text-align: left;
+}
+
+.carteCorrectionCombo {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #525252;
+    border-left: 4px solid #777;
+    border-radius: 8px;
+    background: #161616;
+    overflow-wrap: anywhere;
+}
+
+.carteCorrectionCombo h4 {
+    margin: 0 0 6px;
+}
+
+.texteReponseCombo {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+}
+
+.etatCorrectionCombo {
+    margin: auto 0 6px;
+    font-size: .9rem;
+    font-weight: bold;
+    color: #b4b4b4;
+}
+
+.carteCorrectionCombo[data-etat="a-corriger"],
+.carteCorrectionCombo[data-etat="a-revoir"] {
+    border-color: #e6a84b;
+    background: #2a2115;
+}
+
+.carteCorrectionCombo[data-etat="a-corriger"] .etatCorrectionCombo,
+.carteCorrectionCombo[data-etat="a-revoir"] .etatCorrectionCombo {
+    color: #ffd18a;
+}
+
+.carteCorrectionCombo[data-etat="corrigee"] {
+    border-color: #51bd82;
+    background: #12291d;
+}
+
+.carteCorrectionCombo[data-etat="corrigee"] .etatCorrectionCombo {
+    color: #9de8b9;
+}
+
+.boutonsCorrectionCombo {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.boutonsCorrectionCombo button {
+    margin: 0;
+    padding: 9px 5px;
+    border: 1px solid #777;
+    border-radius: 5px;
+    background: #292929;
+    color: white;
+    font-weight: bold;
+}
+
+.boutonsCorrectionCombo button[aria-pressed="true"] {
+    border-color: #97e7b6;
+    background: #9de8b9;
+    color: #102719;
+}
+
+.boutonsCorrectionCombo button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
 }
