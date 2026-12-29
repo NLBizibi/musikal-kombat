@@ -143,6 +143,8 @@ let chronoCombo = null;
 let tempsRestantCombo = 45;
 let reponsesOuvertesCombo = false;
 let morceauComboDemarre = false;
+let comboTermine = false;
+const equipesComboARevoir = new Set();
 
 // Total des points Combo déjà ajoutés au classement général
 const pointsComboAppliques = {};
@@ -195,6 +197,10 @@ function morceauSuivantSprint() {
 
 function passerMancheSuivante() {
 
+    if (mancheActuelle === "combo" && !comboTermine) {
+        return;
+    }
+
     const indiceManche =
         ordreManches.indexOf(mancheActuelle);
 
@@ -231,7 +237,9 @@ function passerMancheSuivante() {
     io.emit("manche-changee", mancheActuelle);
 
     if (mancheActuelle === "combo") {
+        reinitialiserCombo(true);
         morceauCombo = 1;
+        io.emit("scores", equipes);
         preparerMorceauCombo();
     }
 }
@@ -330,7 +338,13 @@ function envoyerEtatAnimateur(socket) {
                 temps: tempsRestantCombo
             });
         } else if (morceauComboDemarre) {
+            socket.emit("combo-temps-ecoule", { numero: morceauCombo });
+        }
+        if (morceauComboDemarre) {
             envoyerReponsesCombo(socket);
+        }
+        if (comboTermine) {
+            socket.emit("manche-terminee", "combo");
         }
     }
 }
@@ -389,13 +403,7 @@ function envoyerEtatEquipe(socket) {
                 temps: tempsRestantCombo
             });
         } else if (morceauComboDemarre) {
-            // Le morceau est déjà en correction : l'équipe qui arrive
-            // n'y participe pas et ne doit pas bloquer le passage.
-            enregistrerCorrection(
-                socket.nomEquipe,
-                morceauCombo,
-                0
-            );
+            // Une reconnexion ne doit jamais modifier une correction.
             socket.emit("combo-temps-ecoule", {
                 numero: morceauCombo
             });
@@ -573,6 +581,9 @@ io.on("connection", (socket) => {
 
         if (partieEnCours) {
             envoyerEtatEquipe(socket);
+            if (!equipeExistait && mancheActuelle === "combo" && morceauComboDemarre && !comboTermine) {
+                envoyerReponsesCombo();
+            }
         }
 
         io.emit(
@@ -618,6 +629,7 @@ io.on("connection", (socket) => {
         if (!exigerAnimateur(socket, "demarrer-partie")) {
             return;
         }
+        reinitialiserCombo(false);
         mancheActuelle = "qcm";
         console.log("La partie est lancée par l'animateur");
         equipeBuzzee = null;
@@ -653,6 +665,9 @@ io.on("connection", (socket) => {
         console.log("MODE TEST : démarrage direct du Sprint");
 
         clearInterval(chrono);
+        clearInterval(chronoCombo);
+        chronoCombo = null;
+        reponsesOuvertesCombo = false;
 
         partieEnCours = true;
         mancheActuelle = "sprint";
@@ -678,26 +693,15 @@ io.on("connection", (socket) => {
         console.log("🧪 Test direct du Combo");
 
         clearInterval(chrono);
-        clearInterval(chronoCombo);
+        reinitialiserCombo(true);
 
         partieEnCours = true;
         mancheActuelle = "combo";
-
         morceauCombo = 1;
-        tempsRestantCombo = 45;
-        reponsesOuvertesCombo = false;
-        morceauComboDemarre = false;
 
-        // Réinitialiser les réponses et corrections Combo
-        for (const equipeId of Object.keys(reponsesCombo)) {
-            delete reponsesCombo[equipeId];
-        }
-
-        for (const equipeId of Object.keys(correctionsCombo)) {
-            delete correctionsCombo[equipeId];
-        }
-
+        io.emit("partie-demarree");
         io.emit("manche-changee", mancheActuelle);
+        io.emit("scores", equipes);
 
         preparerMorceauCombo();
     });
@@ -894,8 +898,8 @@ io.on("connection", (socket) => {
             return;
         }
 
-        // Empêcher de passer un morceau non commencé
-        if (!morceauComboDemarre) {
+        // Empêcher de passer un morceau non commencé ou une manche finie
+        if (!morceauComboDemarre || comboTermine) {
             return;
         }
 
@@ -915,6 +919,8 @@ io.on("connection", (socket) => {
         // Gérer la fin du dixième morceau
         if (morceauCombo >= nombreMorceauxCombo) {
             console.log("Combo : les 10 morceaux sont terminés.");
+            comboTermine = true;
+            envoyerReponsesCombo();
             terminerManche();
             return;
         }
@@ -954,23 +960,20 @@ io.on("connection", (socket) => {
             return;
         }
 
-        // Enregistrer la réponse
-        enregistrerReponse(nomEquipe, morceauCombo, texte);
+        const ancienneReponse = reponsesCombo[nomEquipe]?.[morceauCombo];
 
-        if (socketAnimateur) {
-            socketAnimateur.emit("combo-reponse-direct", {
-                numero: morceauCombo,
-                nomEquipe: nomEquipe,
-                reponse: texte
-            });
+        // Un renvoi identique ne doit pas annuler une correction.
+        if (ancienneReponse !== texte) {
+            if ([0, 1, 2].includes(correctionsCombo[nomEquipe]?.[morceauCombo])) {
+                delete correctionsCombo[nomEquipe][morceauCombo];
+                equipesComboARevoir.add(nomEquipe);
+            }
+
+            enregistrerReponse(nomEquipe, morceauCombo, texte);
+            envoyerReponsesCombo();
+
+            console.log("Combo : réponse enregistrée", nomEquipe, "morceau", morceauCombo);
         }
-
-        console.log(
-            "Combo : réponse enregistrée",
-            nomEquipe,
-            "morceau",
-            morceauCombo
-        );
 
         // Confirmer la réception
         socket.emit("combo-reponse-enregistree", {
@@ -982,86 +985,38 @@ io.on("connection", (socket) => {
         if (!exigerAnimateur(socket, "combo-corriger")) {
             return;
         }
-        // Vérifier que nous sommes dans le Combo
-        if (!partieEnCours || mancheActuelle !== "combo") {
+        if (!partieEnCours || mancheActuelle !== "combo" || !morceauComboDemarre || comboTermine) {
             return;
         }
-
-        // Ne pas corriger tant que les réponses sont ouvertes
-        if (reponsesOuvertesCombo || !morceauComboDemarre) {
-            return;
-        }
-
-        // Vérifier les données reçues
         if (!donnees || typeof donnees !== "object") {
             return;
         }
-        const { nomEquipe, numero, points } = donnees;
 
-        // Vérifier l'équipe
-        if (!Object.prototype.hasOwnProperty.call(equipes, nomEquipe)) {
+        const { nomEquipe, numero, points, reponse } = donnees;
+
+        if (typeof nomEquipe !== "string" || !Object.hasOwn(equipes, nomEquipe) ||
+            numero !== morceauCombo || ![0, 1, 2].includes(points)) {
             return;
         }
 
-        // Vérifier le numéro du morceau
-        if (numero !== morceauCombo) {
+        // La note doit porter sur le texte effectivement lu par l'animateur.
+        const texteActuel = reponsesCombo[nomEquipe]?.[numero] ?? "";
+        if (reponse !== texteActuel || (!texteActuel && (reponsesOuvertesCombo || points !== 0))) {
+            envoyerReponsesCombo(socket);
             return;
         }
 
-        // Vérifier les points attribués
-        if (![0, 1, 2].includes(points)) {
-            return;
+        enregistrerCorrection(nomEquipe, numero, points);
+        equipesComboARevoir.delete(nomEquipe);
+
+        // Tant que les réponses sont modifiables, les notes restent privées
+        // et provisoires. Après le chrono, on applique uniquement la variation.
+        if (!reponsesOuvertesCombo) {
+            appliquerScoreCombo(nomEquipe);
+            io.emit("scores", equipes);
         }
 
-        // Enregistrer la correction
-        const correctionEnregistree = enregistrerCorrection(
-            nomEquipe,
-            numero,
-            points
-        );
-        if (!correctionEnregistree) {
-            return;
-        }
-        console.log(
-            `Combo : ${nomEquipe} — morceau ${numero} — ${points} point(s)`
-        );
-        // Calculer le nouveau total du Combo pour cette équipe
-        const nouveauTotalCombo = calculerScoreFinalCombo(nomEquipe);
-
-        // Récupérer le total Combo déjà ajouté au classement
-        const ancienTotalCombo = pointsComboAppliques[nomEquipe] ?? 0;
-
-        // Calculer uniquement la différence
-        const difference = nouveauTotalCombo - ancienTotalCombo;
-
-        // Appliquer cette différence au score général
-        equipes[nomEquipe].score += difference;
-
-        // Mémoriser le nouveau total appliqué
-        pointsComboAppliques[nomEquipe] = nouveauTotalCombo;
-
-        // Diffuser les nouveaux scores à toutes les interfaces
-        io.emit("scores", equipes);
-
-        console.log(
-            `Combo : ${nomEquipe} | ` +
-            `Correction : ${points} pt(s) | ` +
-            `Variation : ${difference >= 0 ? "+" : ""}${difference} | ` +
-            `Total Combo : ${nouveauTotalCombo} | ` +
-            `Score général : ${equipes[nomEquipe].score}`
-        );
-
-        // Confirmer l'enregistrement
-        socket.emit("combo-correction-confirmee", {
-            nomEquipe,
-            numero,
-            points
-        });
-
-        io.emit("combo-corrections-etat", {
-            numero: morceauCombo,
-            toutesCorrigees: toutesEquipesCorrigeesCombo()
-        });
+        envoyerReponsesCombo(socket);
     });
 
     socket.on("disconnect", () => {
@@ -1163,36 +1118,60 @@ function demarrerChronoQcm() {
     }, 1000);
 }
 
+function appliquerScoreCombo(nomEquipe) {
+    const nouveauTotal = calculerScoreFinalCombo(nomEquipe);
+    const difference = nouveauTotal - (pointsComboAppliques[nomEquipe] ?? 0);
+    equipes[nomEquipe].score += difference;
+    pointsComboAppliques[nomEquipe] = nouveauTotal;
+    console.log(`Combo : ${nomEquipe} | Variation : ${difference} | Total Combo : ${nouveauTotal} | Score général : ${equipes[nomEquipe].score}`);
+}
+
+function reinitialiserCombo(retirerPoints) {
+    clearInterval(chronoCombo);
+    chronoCombo = null;
+    morceauCombo = 0;
+    tempsRestantCombo = 45;
+    reponsesOuvertesCombo = false;
+    morceauComboDemarre = false;
+    comboTermine = false;
+    equipesComboARevoir.clear();
+
+    if (retirerPoints) {
+        for (const nomEquipe of Object.keys(equipes)) {
+            equipes[nomEquipe].score -= pointsComboAppliques[nomEquipe] ?? 0;
+        }
+    }
+    for (const registre of [reponsesCombo, correctionsCombo, pointsComboAppliques]) {
+        for (const nomEquipe of Object.keys(registre)) {
+            delete registre[nomEquipe];
+        }
+    }
+}
+
 function envoyerReponsesCombo(destinataire = socketAnimateur) {
-    if (mancheActuelle !== "combo") {
+    if (mancheActuelle !== "combo" || !morceauComboDemarre ||
+        !destinataire || destinataire !== socketAnimateur || destinataire.role !== ROLE_ANIMATEUR) {
         return;
-    }
-    if (reponsesOuvertesCombo) {
-        return;
-    }
-    if (!destinataire) {
-        return;
-    }
-    const resultats = [];
-    for (const nomEquipe in equipes) {
-        const reponse =
-            reponsesCombo[nomEquipe]?.[morceauCombo] ?? "";
-        resultats.push({
-            nomEquipe: nomEquipe,
-            reponse: reponse
-        });
     }
 
-    // Les réponses de toutes les équipes ne vont qu'à l'animateur.
+    const reponses = Object.keys(equipes).map(nomEquipe => ({
+        nomEquipe,
+        reponse: reponsesCombo[nomEquipe]?.[morceauCombo] ?? "",
+        points: correctionsCombo[nomEquipe]?.[morceauCombo] ?? null,
+        aRevoir: equipesComboARevoir.has(nomEquipe)
+    }));
+    const corrigees = reponses.filter(equipe => equipe.points !== null).length;
+
+    // Un instantané privé, également utilisé lors d'une reconnexion.
     destinataire.emit("combo-reponses-correction", {
         numero: morceauCombo,
-        reponses: resultats
+        reponses,
+        reponsesOuvertes: reponsesOuvertesCombo,
+        terminee: comboTermine,
+        corrigees,
+        total: reponses.length,
+        toutesCorrigees: toutesEquipesCorrigeesCombo()
     });
-
-    console.log(
-        "Combo : réponses transmises pour correction",
-        morceauCombo
-    );
 }
 
 function preparerMorceauCombo() {
@@ -1211,6 +1190,7 @@ function preparerMorceauCombo() {
     tempsRestantCombo = 45;
     reponsesOuvertesCombo = false;
     morceauComboDemarre = false;
+    equipesComboARevoir.clear();
 
     console.log(
         "Combo : préparation du morceau",
@@ -1250,7 +1230,7 @@ function demarrerChronoCombo() {
         return;
     }
 
-    if (morceauComboDemarre || reponsesOuvertesCombo) {
+    if (morceauComboDemarre || reponsesOuvertesCombo || comboTermine) {
         return;
     }
 
@@ -1268,6 +1248,7 @@ function demarrerChronoCombo() {
         numero: morceauCombo,
         temps: tempsRestantCombo
     });
+    envoyerReponsesCombo();
 
     clearInterval(chronoCombo);
 
@@ -1286,6 +1267,13 @@ function demarrerChronoCombo() {
             io.emit("combo-temps-ecoule", {
                 numero: morceauCombo
             });
+            // Publier les notes déjà établies après verrouillage des réponses.
+            for (const nomEquipe of Object.keys(equipes)) {
+                if ([0, 1, 2].includes(correctionsCombo[nomEquipe]?.[morceauCombo])) {
+                    appliquerScoreCombo(nomEquipe);
+                }
+            }
+            io.emit("scores", equipes);
             envoyerReponsesCombo();
         }  
     }, 1000);
@@ -1326,6 +1314,9 @@ function questionSuivante() {
 
 function terminerPartie() {
     clearInterval(chrono);
+    clearInterval(chronoCombo);
+    chronoCombo = null;
+    reponsesOuvertesCombo = false;
     partieEnCours = false;
     io.emit("partie-terminee");
     io.emit("scores", equipes);
