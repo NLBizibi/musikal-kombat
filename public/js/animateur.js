@@ -77,6 +77,8 @@ const listeReponsesCombo =
     document.getElementById("listeReponsesCombo");
 const morceauSuivantCombo =
     document.getElementById("morceauSuivantCombo");
+const progressionCorrectionsCombo = document.getElementById("progressionCorrectionsCombo");
+const lignesCombo = new Map();
 
 let classementAffiche = false;
 
@@ -366,167 +368,136 @@ socket.on("qcm-question-demarree", () => {
     });
 });
 
-// Préparation d'un morceau Combo
-
+// Correction Combo : les états affichés sont confirmés par le serveur.
 socket.on("combo-morceau-prepare", (morceau) => {
     morceauSuivantCombo.disabled = true;
     correctionCombo.style.display = "none";
     listeReponsesCombo.innerHTML = "";
+    lignesCombo.clear();
+    progressionCorrectionsCombo.textContent = "";
     morceauComboAnimateur.dataset.numero = morceau.numero;
     morceauComboAnimateur.textContent = "Morceau " + morceau.numero + " / " + morceau.total;
     chronoComboAnimateur.textContent = morceau.temps + " s";
     boutonLancerMorceauCombo.disabled = false;
-
     statusComboAnimateur.textContent = "Morceau prêt. En attente du lancement.";
 });
 
-socket.on("combo-corrections-etat", (donnees) => {
-    if (donnees.numero !== Number(morceauComboAnimateur.dataset.numero)) {
-        return;
-    }
-
-    morceauSuivantCombo.disabled = !donnees.toutesCorrigees;
-});
-// Lancement du morceau par l'animateur
-
 boutonLancerMorceauCombo.addEventListener("click", () => {
+    if (!socket.connected) return;
     boutonLancerMorceauCombo.disabled = true;
     socket.emit("demarrer-morceau-combo");
 });
 
-// Confirmation du démarrage
-
 socket.on("combo-demarre", (donnees) => {
-
     boutonLancerMorceauCombo.disabled = true;
-
-    chronoComboAnimateur.textContent =
-        donnees.temps + " s";
-
-    statusComboAnimateur.textContent =
-        "Réponses ouvertes !";
+    chronoComboAnimateur.textContent = donnees.temps + " s";
+    statusComboAnimateur.textContent = "Réponses ouvertes !";
 });
-
-
-// Actualisation du chronomètre
 
 socket.on("combo-chrono", (temps) => {
-
-    chronoComboAnimateur.textContent =
-        temps + " s";
+    chronoComboAnimateur.textContent = temps + " s";
 });
-
-
-// Fin du temps
 
 socket.on("combo-temps-ecoule", () => {
-
     boutonLancerMorceauCombo.disabled = true;
-
     chronoComboAnimateur.textContent = "0 s";
-
-    statusComboAnimateur.textContent =
-        "Temps écoulé. Réponses verrouillées.";
-});
-
-socket.on("combo-reponse-direct", (donnees) => {
-    correctionCombo.style.display = "block";
-    let ligne = Array.from(listeReponsesCombo.children)
-        .find(element => element.dataset.equipe === donnees.nomEquipe);
-
-    if (!ligne) {
-        ligne = document.createElement("div");
-        ligne.dataset.equipe = donnees.nomEquipe;
-
-        const nom = document.createElement("h4");
-        nom.textContent = donnees.nomEquipe;
-
-        const reponse = document.createElement("p");
-        reponse.className = "texteReponseCombo";
-
-        ligne.appendChild(nom);
-        ligne.appendChild(reponse);
-
-        listeReponsesCombo.appendChild(ligne);
-    }
-
-    ligne.querySelector(".texteReponseCombo").textContent =
-        donnees.reponse;
-    
-    ajouterBoutonsCorrectionCombo(
-        ligne,
-        donnees.nomEquipe,
-        donnees.numero
-    ); 
+    statusComboAnimateur.textContent = "Temps écoulé. Réponses verrouillées.";
 });
 
 socket.on("combo-reponses-correction", (donnees) => {
+    if (donnees.numero !== Number(morceauComboAnimateur.dataset.numero)) return;
 
-    // Afficher le panneau de correction
     correctionCombo.style.display = "block";
+    boutonLancerMorceauCombo.disabled = true;
+    statusComboAnimateur.textContent = donnees.terminee
+        ? "Combo terminé !"
+        : donnees.reponsesOuvertes
+            ? "Réponses ouvertes — correction en direct."
+            : "Temps écoulé — correction finale.";
 
-    // Effacer les éventuelles anciennes réponses
-    listeReponsesCombo.innerHTML = "";
-
-    // Mettre à jour le statut
-    statusComboAnimateur.textContent =
-        "Correction du morceau " + donnees.numero;
-
-    // Afficher chaque équipe et sa réponse
-    for (const equipe of donnees.reponses) {
-
-        const ligne = document.createElement("div");
-        ligne.dataset.equipe = equipe.nomEquipe;
-
-        const nom = document.createElement("h4");
-        nom.textContent = equipe.nomEquipe;
-
-        const reponse = document.createElement("p");
-        reponse.className = "texteReponseCombo";
-        reponse.textContent =
-            equipe.reponse || "Aucune réponse";
-
-        ligne.appendChild(nom);
-        ligne.appendChild(reponse);
-
-        ajouterBoutonsCorrectionCombo(
-            ligne,
-            equipe.nomEquipe,
-            donnees.numero
-        );
-
-        listeReponsesCombo.appendChild(ligne);
+    const noms = new Set(donnees.reponses.map(equipe => equipe.nomEquipe));
+    for (const [nom, carte] of lignesCombo) {
+        if (!noms.has(nom)) {
+            carte.ligne.remove();
+            lignesCombo.delete(nom);
+        }
     }
+
+    // Conserver l'ordre et les éléments existants : les cartes ne sautent pas
+    // d'une position à l'autre pendant que l'animateur clique.
+    for (const equipe of donnees.reponses) {
+        actualiserCarteCombo(equipe, donnees);
+    }
+
+    progressionCorrectionsCombo.textContent =
+        donnees.corrigees + " / " + donnees.total + " équipes corrigées";
+    morceauSuivantCombo.disabled = donnees.reponsesOuvertes ||
+        !donnees.toutesCorrigees || donnees.terminee;
 });
 
 morceauSuivantCombo.addEventListener("click", () => {
+    if (!socket.connected) return;
+    morceauSuivantCombo.disabled = true;
     socket.emit("combo-morceau-suivant");
 });
 
-function ajouterBoutonsCorrectionCombo(ligne, nomEquipe, numero) {
+function actualiserCarteCombo(equipe, donnees) {
+    let carte = lignesCombo.get(equipe.nomEquipe);
 
-    // Éviter de créer plusieurs fois les boutons
-    if (ligne.querySelector(".boutonsCorrectionCombo")) {
-        return;
-    }
-    const conteneur = document.createElement("div");
-    conteneur.className = "boutonsCorrectionCombo";
+    if (!carte) {
+        const ligne = document.createElement("article");
+        ligne.className = "carteCorrectionCombo";
+        const nom = document.createElement("h4");
+        nom.textContent = equipe.nomEquipe;
+        const reponse = document.createElement("p");
+        reponse.className = "texteReponseCombo";
+        const etat = document.createElement("p");
+        etat.className = "etatCorrectionCombo";
+        const conteneur = document.createElement("div");
+        conteneur.className = "boutonsCorrectionCombo";
 
-    for (const points of [0, 1, 2]) {
-        const bouton = document.createElement("button");
-        bouton.type = "button";
-        bouton.textContent = `${points} pt${points > 1 ? "s" : ""}`;
-        bouton.addEventListener("click", () => {
-            socket.emit("combo-corriger", {
-                nomEquipe,
-                numero,
-                points
+        carte = { ligne, reponse, etat, boutons: [], texte: "" };
+        for (const points of [0, 1, 2]) {
+            const bouton = document.createElement("button");
+            bouton.type = "button";
+            bouton.textContent = points + (points === 2 ? " pts" : " pt");
+            bouton.setAttribute("aria-label", equipe.nomEquipe + " : " + bouton.textContent);
+            bouton.addEventListener("click", () => {
+                if (!socket.connected) return;
+                socket.emit("combo-corriger", {
+                    nomEquipe: equipe.nomEquipe,
+                    numero: Number(morceauComboAnimateur.dataset.numero),
+                    points,
+                    reponse: carte.texte
+                });
             });
+            carte.boutons.push(bouton);
+            conteneur.appendChild(bouton);
+        }
 
-        });
-        conteneur.appendChild(bouton);
+        ligne.append(nom, reponse, etat, conteneur);
+        listeReponsesCombo.appendChild(ligne);
+        lignesCombo.set(equipe.nomEquipe, carte);
     }
-    ligne.appendChild(conteneur);
+
+    const corrigee = [0, 1, 2].includes(equipe.points);
+    carte.texte = equipe.reponse;
+    carte.reponse.textContent = equipe.reponse || "Aucune réponse";
+    carte.ligne.dataset.etat = corrigee ? "corrigee" :
+        equipe.aRevoir ? "a-revoir" : equipe.reponse || !donnees.reponsesOuvertes
+            ? "a-corriger" : "attente";
+
+    carte.etat.textContent = corrigee
+        ? "✓ Corrigée — " + equipe.points + (equipe.points === 2 ? " pts" : " pt")
+        : equipe.aRevoir ? "↻ Réponse modifiée — à revoir"
+        : equipe.reponse || !donnees.reponsesOuvertes ? "À corriger"
+        : "En attente de réponse";
+
+    carte.boutons.forEach((bouton, points) => {
+        bouton.setAttribute("aria-pressed", String(corrigee && equipe.points === points));
+        bouton.disabled = donnees.terminee ||
+            (!equipe.reponse && (donnees.reponsesOuvertes || points !== 0));
+    });
 }
 
 function afficherEquipes() {
