@@ -355,7 +355,8 @@ function envoyerEtatEquipe(socket) {
             numero: indiceQuestion + 1,
             total: questions.length,
             texte: question.texte,
-            reponses: question.reponses,
+            reponses: questionPrete ? [] : question.reponses,
+            enAttente: questionPrete,
             // Une équipe arrivée après le lancement de la question
             // attend la suivante.
             peutRepondre: !equipes[socket.nomEquipe].aRepondu
@@ -1119,13 +1120,21 @@ function envoyerQuestion() {
 
     const question = questions[indiceQuestion];
 
-    io.emit("nouvelle-question", {
+    const preparation = {
         manche: mancheActuelle,
         numero: indiceQuestion + 1,
         total: questions.length,
         texte: question.texte,
-        reponses: question.reponses
-    });
+        reponses: [],
+        enAttente: true
+    };
+    io.emit("nouvelle-question", preparation);
+    if (socketAnimateur) {
+        socketAnimateur.emit("nouvelle-question", {
+            ...preparation,
+            reponses: question.reponses
+        });
+    }
 
     io.emit("chrono", tempsRestant);
     clearInterval(chrono);
@@ -1143,6 +1152,17 @@ function demarrerChronoQcm() {
     }
 
     questionPrete = false;
+    const question = questions[indiceQuestion];
+    const lancement = {
+        manche: mancheActuelle,
+        numero: indiceQuestion + 1,
+        total: questions.length,
+        texte: question.texte,
+        reponses: question.reponses,
+        enAttente: false
+    };
+    const destinataires = socketAnimateur ? io.except(socketAnimateur.id) : io;
+    destinataires.emit("nouvelle-question", lancement);
     io.emit("qcm-question-demarree");
 
     clearInterval(chrono);
