@@ -276,14 +276,8 @@ function detacherEquipe(socket) {
     equipe.socketId = null;
     equipe.connectee = false;
 
-    // Une équipe déconnectée ne doit pas bloquer la question en cours.
-    if (partieEnCours && mancheActuelle === "qcm" && questionEnCours) {
-        equipe.aRepondu = true;
-        if (toutesLesEquipesOntRepondu()) {
-            clearInterval(chrono);
-            questionSuivante();
-        }
-    }
+    // Conserver aRepondu : une équipe peut reprendre avant la fin du chrono.
+    // Le chronomètre clôt la question si une équipe reste absente.
 
     io.emit("liste-equipes", creerListeEquipes());
 }
@@ -357,8 +351,7 @@ function envoyerEtatEquipe(socket) {
             texte: question.texte,
             reponses: questionPrete ? [] : question.reponses,
             enAttente: questionPrete,
-            // Une équipe arrivée après le lancement de la question
-            // attend la suivante.
+            // Conserver le droit de réponse de cette équipe.
             peutRepondre: !equipes[socket.nomEquipe].aRepondu
         });
         socket.emit("chrono", tempsRestant);
@@ -565,17 +558,7 @@ io.on("connection", (socket) => {
             equipes[nomEquipe].socketId = socket.id;
             equipes[nomEquipe].connectee = true;
 
-            // Si la reconnexion a lieu pendant une question,
-            // l'équipe reprendra à la question suivante.
-            if (partieEnCours && mancheActuelle === "qcm") {
-                if (questionEnCours && questionPrete) {
-                    // La question est préparée, mais pas encore lancée.
-                    equipes[nomEquipe].aRepondu = false;
-                } else {
-                    // On conserve la règle actuelle pour les autres situations.
-                    equipes[nomEquipe].aRepondu = true;
-                }
-            }
+            // Ne pas modifier aRepondu lors d’une reconnexion.
         }
 
         socket.emit("inscription-validee", {
@@ -584,12 +567,8 @@ io.on("connection", (socket) => {
             partieEnCours: partieEnCours,
             manche: mancheActuelle,
             reconnexion: equipeExistait,
-            peutRepondre: !(
-                partieEnCours &&
-                mancheActuelle === "qcm" &&
-                questionEnCours &&
-                !questionPrete
-            )
+            peutRepondre: !(partieEnCours && mancheActuelle === "qcm") ||
+                (questionEnCours && !equipes[nomEquipe].aRepondu)
         });
 
         if (partieEnCours) {
